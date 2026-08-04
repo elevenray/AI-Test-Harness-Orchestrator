@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Pantry — demo target</title>
+    <style>
+      :root { color-scheme: light dark; }
+      body {
+        font: 16px/1.5 system-ui, -apple-system, sans-serif;
+        max-width: 34rem; margin: 3rem auto; padding: 0 1rem;
+      }
+      h1 { font-size: 1.25rem; }
+      form { display: grid; grid-template-columns: 1fr 5rem 9rem auto; gap: .5rem; align-items: end; }
+      label { display: block; font-size: .8rem; opacity: .75; }
+      input { width: 100%; padding: .4rem; box-sizing: border-box; }
+      button { padding: .45rem .9rem; }
+      ul { list-style: none; padding: 0; margin-top: 1.5rem; }
+      li { padding: .5rem 0; border-bottom: 1px solid rgba(128,128,128,.3); }
+      li[data-expired="true"]::after { content: " · expired"; color: #b00; font-size: .8rem; }
+      .error { color: #b00; font-size: .85rem; min-height: 1.2rem; margin-top: .5rem; }
+      .empty { opacity: .6; font-style: italic; }
+    </style>
+  </head>
+  <body>
+    <h1>Pantry</h1>
+
+    <!--
+      Deliberately buggy demo target.
+
+      The add handler validates the quantity but never checks that the name is
+      non-empty, so submitting a blank name appends an unnamed row. That is the
+      defect the pipeline is supposed to find on its own — tc-003 in the sample
+      plan. Do not "fix" it without also updating examples/ and reports/.
+    -->
+    <form data-testid="add-item-form" id="add-item-form" autocomplete="off">
+      <div>
+        <label for="name">Item</label>
+        <input data-testid="item-name" id="name" name="name" type="text" />
+      </div>
+      <div>
+        <label for="qty">Qty</label>
+        <input data-testid="item-qty" id="qty" name="qty" type="number" value="1" min="1" />
+      </div>
+      <div>
+        <label for="expiry">Expires</label>
+        <input data-testid="item-expiry" id="expiry" name="expiry" type="date" />
+      </div>
+      <button data-testid="add-item" id="add-item" type="submit">Add</button>
+    </form>
+
+    <p class="error" data-testid="form-error" id="form-error"></p>
+
+    <ul data-testid="pantry-list" id="pantry-list" aria-label="Pantry contents"></ul>
+    <p class="empty" data-testid="empty-state" id="empty-state">Your pantry is empty.</p>
+
+    <script>
+      const form = document.getElementById('add-item-form');
+      const list = document.getElementById('pantry-list');
+      const error = document.getElementById('form-error');
+      const empty = document.getElementById('empty-state');
+
+      form.addEventListener('submit', (event) => {
+        event.preventDefault();
+        error.textContent = '';
+
+        const name = form.name.value.trim();
+        const qty = Number(form.qty.value);
+        const expiry = form.expiry.value;
+
+        // BUG (intentional): quantity is validated, name is not.
+        if (!Number.isFinite(qty) || qty < 1) {
+          error.textContent = 'Quantity must be at least 1.';
+          return;
+        }
+
+        const item = document.createElement('li');
+        item.textContent = qty > 1 ? name + ' ×' + qty : name;
+        if (expiry && new Date(expiry) < new Date(new Date().toDateString())) {
+          item.setAttribute('data-expired', 'true');
+        }
+        list.appendChild(item);
+        empty.hidden = true;
+        form.reset();
+        form.qty.value = '1';
+      });
+    </script>
+  </body>
+</html>

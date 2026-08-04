@@ -1,0 +1,21 @@
+node_modules/
+dist/
+*.tsbuildinfo
+
+# Runtime artifacts — every cycle writes here. Never commit; may contain
+# target-app URLs, DOM snapshots, and screenshots from a real environment.
+artifacts/
+playwright-report/
+test-results/
+.ledger/
+
+# Secrets
+.env
+.env.*
+!.env.example
+
+# Machine-local tool config. Contains absolute paths from the author's box.
+.claude/settings.local.json
+
+.DS_Store
+*.log
