@@ -11,6 +11,7 @@ import type { Summary } from '../contracts/summary.js';
 
 import { checkDuplicateCoverage, checkPlanCoverage, formatReport, runGates, type GateContext, type GatePolicy, type GateReport } from '../validation/index.js';
 import { Ledger, digest, makeRunId } from './ledger.js';
+import { FileBaselineStore, type BaselineRecord, type BaselineStore } from './baseline.js';
 import { mapWithConcurrency, successes } from './parallel.js';
 import { produceUntilClean } from './repair.js';
 
@@ -63,8 +64,13 @@ export interface CycleOptions {
   artifactDir: string;
   reportDir: string;
   forceSimulated?: boolean;
-  /** Prior run results, when this cycle should be compared to a baseline. */
-  baseline?: RunResultsPayload | null;
+  /**
+   * Where prior cycles are checkpointed. Supply a `MemoryBaselineStore` (or
+   * omit and pass `skipBaseline`) to run without touching disk.
+   */
+  baselineStore?: BaselineStore;
+  /** Read the baseline but do not checkpoint this cycle over it. */
+  skipBaselineWrite?: boolean;
   changeSummary?: string;
   log?: (line: string) => void;
 }
@@ -83,6 +89,15 @@ export async function runCycle(opts: CycleOptions): Promise<CycleResult> {
   const runId = makeRunId(storyDigest, opts.provider.model);
   const ledger = new Ledger(runId, opts.artifactDir);
   const gateReports: GateReport[] = [];
+
+  // Loaded up front so a cycle that dies mid-run still leaves the previous
+  // baseline intact — it is only ever written at the end, and only if this
+  // cycle turned out to be worth checkpointing.
+  const baselineStore: BaselineStore = opts.baselineStore ?? new FileBaselineStore();
+  const baseline: BaselineRecord | null = baselineStore.load(storyDigest);
+  if (baseline) {
+    log(`  baseline: ${baseline.runId} (${baseline.runner}, ${baseline.results.results.length} results)`);
+  }
 
   ledger.record({ type: 'run.started', note: `${opts.provider.name}/${opts.provider.model} → ${opts.targetUrl}` });
 
@@ -119,7 +134,7 @@ export async function runCycle(opts: CycleOptions): Promise<CycleResult> {
     // Without a plan there is nothing to fan out. Reported, not thrown — a
     // blocked plan is a legitimate cycle outcome and deserves a summary.
     return finish({
-      runId, ledger, gateReports, opts,
+      runId, ledger, gateReports, opts, storyDigest, baselineStore, log,
       plan: null, run: null, defects: null, ui: null, regressionReport: null,
       quarantined: [{ testCaseId: '(all)', reason: planOutcome.quarantineReason ?? 'plan generation blocked' }],
     });
@@ -265,7 +280,7 @@ export async function runCycle(opts: CycleOptions): Promise<CycleResult> {
       regression.run(
         {
           current: runResults,
-          baseline: opts.baseline ?? null,
+          baseline,
           changeSummary: opts.changeSummary ?? 'No change summary supplied for this cycle.',
         },
         agentCtx(attempt, feedback, ['art-run-results']),
@@ -283,6 +298,9 @@ export async function runCycle(opts: CycleOptions): Promise<CycleResult> {
     ledger,
     gateReports,
     opts,
+    storyDigest,
+    baselineStore,
+    log,
     plan: plan.payload,
     run: runResults,
     defects: (defectsOutcome.artifact as { payload: DefectsPayload } | null)?.payload ?? null,
@@ -298,6 +316,9 @@ function finish(args: {
   ledger: Ledger;
   gateReports: GateReport[];
   opts: CycleOptions;
+  storyDigest: string;
+  baselineStore: BaselineStore;
+  log: (line: string) => void;
   plan: TestPlanPayload | null;
   run: RunResultsPayload | null;
   defects: DefectsPayload | null;
@@ -323,6 +344,29 @@ function finish(args: {
 
   ledger.accept(summary.artifactId, summary);
   ledger.record({ type: 'artifact.accepted', artifactId: summary.artifactId, kind: 'summary' });
+
+  // Checkpoint last, once the verdict is known — the store refuses to overwrite
+  // a good baseline with a blocked cycle, and that decision needs the verdict.
+  if (args.run && !opts.skipBaselineWrite) {
+    const outcome = args.baselineStore.save({
+      storyDigest: args.storyDigest,
+      runId,
+      verdict: summary.payload.verdict,
+      runner: args.run.runner,
+      results: args.run,
+    });
+    ledger.record({
+      type: outcome.saved ? 'artifact.accepted' : 'artifact.rejected',
+      kind: 'baseline',
+      note: outcome.saved ? `baseline updated to ${runId}` : `baseline not updated: ${outcome.reason}`,
+    });
+    args.log(
+      outcome.saved
+        ? `  baseline updated → ${runId}`
+        : `  ⚠ baseline not updated: ${outcome.reason}`,
+    );
+  }
+
   ledger.record({ type: 'run.finished', note: summary.payload.verdict });
 
   mkdirSync(opts.reportDir, { recursive: true });

@@ -9,6 +9,15 @@ playwright-report/
 test-results/
 .ledger/
 
+# Per-story run checkpoints the regression agent compares against. Machine
+# state, not source — a baseline committed from one person's box would silently
+# become everyone's point of comparison.
+.baselines/
+
+# Every cycle writes reports/<runId>.md. Only the checked-in sample is tracked.
+reports/*.md
+!reports/sample-cycle.md
+
 # Secrets
 .env
 .env.*

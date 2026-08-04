@@ -119,12 +119,17 @@ Either check alone is bypassable: an agent that uses a selector it never
 declared escapes verification entirely. So code is checked against declarations,
 and declarations against reality.
 
-**The manager agent does not call a model to produce its numbers.** Every count
-and the verdict itself are computed arithmetically from the accepted artifacts.
-Ask a model to summarise a test cycle and it will produce a fluent report with
-figures that are approximately right — and those figures are the part nobody
-verifies, because verifying them means redoing the work the summary exists to
-save. Prose can be generated. Numbers a release decision rests on cannot.
+**Facts are computed; only judgement is delegated.** The manager's counts and
+verdict, and the regression agent's transitions, are derived arithmetically from
+the accepted artifacts — no model involved. Ask a model to summarise a cycle and
+it will produce a fluent report with figures that are approximately right, and
+those figures are the part nobody verifies, because verifying them means redoing
+the work the summary exists to save.
+
+The model is called only where the question is genuinely linguistic: *is this
+regression explained by the change summary?* If that annotation fails or is
+declined, the transition stays marked unexplained rather than defaulting to
+benign. Prose can be generated. Numbers a release decision rests on cannot.
 
 ## The contract pattern
 
@@ -161,7 +166,7 @@ off.
 | Automation Dev | One test case + DOM snapshot | `automation_manifest` — spec source, every selector declared with its source, assumptions flagged |
 | UI Tester | DOM snapshot | `ui_findings` — layout, error states, a11y gaps, each with mandatory evidence |
 | Defect Detector | Run results | `defects` — deduped by root cause, classified product-bug / test-defect / infrastructure / flake |
-| Regression | Current + baseline run | `regression_report` — including coverage that *disappeared* |
+| Regression | Current run + stored baseline | `regression_report` — transitions computed, not generated; includes coverage that *disappeared* |
 | Manager | Everything above | `summary` — computed counts, derived review queue, markdown |
 
 Add or remove agents freely. The contract pattern is what matters, not this
@@ -172,8 +177,10 @@ exact list.
 Everything above runs. Specifically:
 
 - ✅ Contracts, all eight gates, repair loop, parallel fan-out, ledger, CLI
-- ✅ 24 tests over the gate logic (`npm test`) — they found three real bugs in it
+- ✅ 40 tests (`npm test`) over the gate logic and regression maths — they found
+  three real bugs in the gates
 - ✅ Full offline cycle with no key and no network
+- ✅ Baseline persistence, so cycle 2 reports what broke since cycle 1
 - ✅ Anthropic adapter (`ATO_PROVIDER=anthropic`) behind a model-agnostic seam
 - ⚠️ **The offline runner does not drive a browser.** It replays fixtures written
   to match what the bundled demo target actually does. Every payload it emits is
@@ -182,8 +189,41 @@ Everything above runs. Specifically:
 - ⚠️ DOM harvest falls back to parsing served HTML when Playwright is absent,
   which under-reports on a client-rendered app. The selector gate warns rather
   than passing silently — unverifiable is not the same as verified.
-- 🚧 No baseline persistence yet, so the regression agent reports "first cycle"
-  honestly instead of manufacturing a comparison.
+- 🚧 Baselines are local files, so regression comparison is per-machine. Shared
+  CI baselines would need a real store.
+
+## Regression across cycles
+
+Each cycle checkpoints its results to `.baselines/<storyDigest>.json`, and the
+next cycle for that story compares against it:
+
+```
+  baseline: run-121217-mseuhqkx (simulated, 3 results)
+▸ Regression comparison
+
+  **Newly failing**
+  - `tc-003` passed → failed
+  **Coverage disappeared**
+  - `tc-004` passed → absent — coverage shrank without anything failing
+```
+
+`disappeared` is the category most regression reporting omits and the one worth
+having: a test present in the baseline and absent now turns nothing red — the
+suite just gets smaller and greener, which is indistinguishable from progress.
+It escalates itself into the summary's review queue.
+
+Two refusals are built into the store, and both matter more than the storage:
+
+- **A blocked cycle never overwrites a good baseline.** Checkpointing a run
+  whose coverage was incomplete makes the *next* cycle report the missing cases
+  as `disappeared` and the recovered ones as `newlyPassing` — a page of fiction
+  generated from a bad checkpoint.
+- **Runner types are not comparable.** Simulated and real-browser results
+  measure different things, so the agent reports why it declined rather than
+  producing transitions that describe the harness instead of the product.
+
+Refusals are always reported. A baseline that quietly declined to update is
+indistinguishable from one that never existed.
 
 ## Running against your own app
 
@@ -205,7 +245,7 @@ something, which is a successful run of the harness, not a failure of it.
 ```
 src/contracts/     typed schemas for every handoff
 src/validation/    the gates, and the lexer they run on
-src/orchestrator/  router, parallel fan-out, repair loop, ledger
+src/orchestrator/  router, parallel fan-out, repair loop, ledger, baselines
 src/agents/        one folder per agent: skill/prompt + contract
 src/llm/           provider-agnostic adapter (mock, anthropic)
 src/runner/        DOM harvest, Playwright runner, offline runner

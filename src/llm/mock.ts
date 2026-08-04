@@ -40,7 +40,11 @@ export class MockProvider implements LlmProvider {
       case 'defect-detector':
         return DEFECTS_PAYLOAD;
       case 'regression':
-        return REGRESSION_PAYLOAD;
+        // The regression agent computes its own transitions; the provider is
+        // only asked to judge whether the change summary explains them. The
+        // mock declines to judge, so transitions stay honestly unexplained
+        // rather than carrying a fabricated verdict.
+        return { annotations: [] };
       case 'manager':
         return null; // the manager agent renders locally; see manager/index.ts
       default:
@@ -326,13 +330,4 @@ const DEFECTS_PAYLOAD = {
     },
   ],
   dismissed: [],
-};
-
-const REGRESSION_PAYLOAD = {
-  baselineRunId: null,
-  changeSummary: 'First cycle for this story; no baseline run to compare against.',
-  newlyFailing: [],
-  newlyPassing: [],
-  disappeared: [],
-  unstable: [],
 };

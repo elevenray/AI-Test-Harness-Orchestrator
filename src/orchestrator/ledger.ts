@@ -106,10 +106,19 @@ export class Ledger {
   }
 }
 
-/** Deterministic run id derived from the story digest and a caller-supplied seed. */
-export function makeRunId(storyDigest: string, seed: string): string {
-  const h = createHash('sha256').update(`${storyDigest}:${seed}`).digest('hex').slice(0, 8);
-  return `run-${h}`;
+/**
+ * Run id: a stable story fingerprint plus a time component.
+ *
+ * The fingerprint means every run of the same story sorts together and can be
+ * recognised at a glance. The time component is what makes it a *run* id — an
+ * id derived only from the story would be identical on every cycle, so the
+ * second run would overwrite the first's artifacts and the regression agent
+ * would end up comparing a run against itself.
+ */
+export function makeRunId(storyDigest: string, seed: string, now: () => Date = () => new Date()): string {
+  const h = createHash('sha256').update(`${storyDigest}:${seed}`).digest('hex').slice(0, 6);
+  const stamp = now().getTime().toString(36);
+  return `run-${h}-${stamp}`;
 }
 
 export function digest(input: string): string {
